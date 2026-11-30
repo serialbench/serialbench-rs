@@ -153,6 +153,11 @@ fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
             let _hits = doc.xpath(q).expect("xpath");
         }
     });
+    // canonical form (leptris-rs c14n face): parse inside like the C face
+    ctx.bench("leptris-c14n", "xml", "c14n", size_idx, || {
+        let doc = leptris::Document::parse(&data).expect("xml parse");
+        let _out = leptris::c14n_canonicalize(&doc, leptris::C14NVersion::V10).expect("c14n");
+    });
     ctx.bench("quick-xml", "xml", "parsing", size_idx, || {
         use quick_xml::events::Event;
         let mut reader = quick_xml::Reader::from_str(std::str::from_utf8(&data).expect("utf8"));
@@ -219,6 +224,31 @@ fn bench_toml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
     });
 }
 
+fn bench_cbor(ctx: &mut Ctx, dir: &str, size_idx: usize) {
+    let size = ctx.sizes[size_idx];
+    let Some(data) = read_fixture(dir, size, "cbor") else {
+        eprintln!("missing {size}.cbor");
+        return;
+    };
+    // yeptris's cbor face: Document parse (zero-copy views) + serialize
+    ctx.bench("yeptris-cbor", "cbor", "parsing", size_idx, || {
+        let _doc = yeptris::Document::parse_cbor(&data).expect("cbor parse");
+    });
+    ctx.bench("yeptris-cbor", "cbor", "generation", size_idx, || {
+        let doc = yeptris::Document::parse_cbor(&data).expect("cbor parse");
+        let _out = doc.serialize_cbor().expect("cbor emit");
+    });
+    // ciborium: Value decode/encode (the maintained rust CBOR codec)
+    ctx.bench("ciborium", "cbor", "parsing", size_idx, || {
+        let _v: ciborium::Value = ciborium::from_reader(&data[..]).expect("cbor decode");
+    });
+    ctx.bench("ciborium", "cbor", "generation", size_idx, || {
+        let v: ciborium::Value = ciborium::from_reader(&data[..]).expect("cbor decode");
+        let mut out = Vec::new();
+        ciborium::into_writer(&v, &mut out).expect("cbor encode");
+    });
+}
+
 fn os_family() -> &'static str {
     match std::env::consts::OS {
         "macos" => "macos",
@@ -277,6 +307,10 @@ fn main() {
             Some("json") | None => bench_json(&mut ctx_inner.borrow_mut(), fixtures, size_idx),
             _ => {}
         }
+        match want {
+            Some("cbor") | None => bench_cbor(&mut ctx_inner.borrow_mut(), fixtures, size_idx),
+            _ => {}
+        }
     }
 
     let ctx = ctx_inner.into_inner();
@@ -293,7 +327,7 @@ fn main() {
     let _ = writeln!(out, "  runtime_version: {rustc}");
     out.push_str("benchmark_config:\n");
     out.push_str("  name: rust-full\n");
-    out.push_str("  formats: [json, xml, yaml, toml]\n");
+    out.push_str("  formats: [json, xml, yaml, toml, cbor]\n");
     out.push_str("  operations: [parsing, generation, xpath]\n");
     out.push_str("benchmark_result:\n");
     out.push_str("  serializers:\n");
@@ -302,6 +336,9 @@ fn main() {
     let _ = writeln!(out, "    - {{name: yeptris-json, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-tape, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-plan, format: json, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: yeptris-cbor, format: cbor, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: leptris-c14n, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: ciborium, format: cbor, version: '0.2.2', features: {{}}}}");
     let _ = writeln!(out, "    - {{name: teptris, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
     for (name, fmt, ver) in [
         ("serde-json", "json", "1.0.154"),
@@ -313,7 +350,7 @@ fn main() {
     ] {
         let _ = writeln!(out, "    - {{name: {name}, format: {fmt}, version: '{ver}', features: {{}}}}");
     }
-    for op in ["parsing", "generation", "xpath", "plan"] {
+    for op in ["parsing", "generation", "xpath", "plan", "c14n"] {
         out.push_str(&format!("  {op}:\n"));
         for row in &ctx.rows {
             if row.op == op {
