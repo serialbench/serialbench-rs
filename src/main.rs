@@ -95,6 +95,43 @@ fn bench_json(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let v = yeptris::json::parse(json_str).expect("yeptris json parse");
         let _s = yeptris::json::serialize(&v).expect("yeptris json emit");
     });
+    // columnar tape parse (crate 0.6.96 ships json/tape.rs — yeptris-rs#135):
+    // one engine pass, records instead of a tree
+    ctx.bench("yeptris-tape", "json", "parsing", size_idx, || {
+        let tape = yeptris::json::Tape::parse(json_str).expect("tape parse");
+        let _cols = tape.columns().expect("tape columns");
+    });
+    // compiled plan face (crate 0.6.96 ships json/plan.rs — yeptris-rs#135):
+    // compile once outside the loop; parse+walk is the per-iteration work
+    if let Ok(plan) = yeptris::json::Plan::compile(plan_spec(size)) {
+        ctx.bench("yeptris-plan", "json", "plan", size_idx, || {
+            if let Ok(r) = plan.walk(json_str) {
+                let _rows = r.rows();
+            }
+        });
+    }
+}
+
+// per-shape plan specs — the canonical json fixtures (same grammar the
+// C/py/js faces compile)
+fn plan_spec(size: &str) -> &'static str {
+    match size {
+        "small" => {
+            "{\"kind\":\"map\",\"path\":[\"config\",\"database\"],\"children\":[\
+             {\"name\":\"host\",\"kind\":\"str\"},{\"name\":\"port\",\"kind\":\"int\"},\
+             {\"name\":\"name\",\"kind\":\"str\"},{\"name\":\"user\",\"kind\":\"str\"},\
+             {\"name\":\"password\",\"kind\":\"str\"}]}"
+        }
+        "medium" => {
+            "{\"kind\":\"seq\",\"path\":[\"users\"],\"children\":[\
+             {\"name\":\"id\",\"kind\":\"int\"},{\"name\":\"name\",\"kind\":\"str\"},\
+             {\"name\":\"email\",\"kind\":\"str\"},{\"name\":\"created_at\",\"kind\":\"str\"}]}"
+        }
+        _ => {
+            "{\"kind\":\"map\",\"path\":[\"dataset\",\"records\"],\"children\":[\
+             {\"name\":\"id\",\"kind\":\"int\"},{\"name\":\"timestamp\",\"kind\":\"str\"}]}"
+        }
+    }
 }
 
 fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
@@ -263,6 +300,8 @@ fn main() {
     let _ = writeln!(out, "    - {{name: leptris, format: xml, version: '{}', features: {{xpath: true}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: yeptris, format: yaml, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-json, format: json, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: yeptris-tape, format: json, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: yeptris-plan, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: teptris, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
     for (name, fmt, ver) in [
         ("serde-json", "json", "1.0.154"),
@@ -274,7 +313,7 @@ fn main() {
     ] {
         let _ = writeln!(out, "    - {{name: {name}, format: {fmt}, version: '{ver}', features: {{}}}}");
     }
-    for op in ["parsing", "generation", "xpath"] {
+    for op in ["parsing", "generation", "xpath", "plan"] {
         out.push_str(&format!("  {op}:\n"));
         for row in &ctx.rows {
             if row.op == op {
