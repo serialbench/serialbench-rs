@@ -586,9 +586,9 @@ dependencies = [
 
 [[package]]
 name = "yeptris"
-version = "0.6.96"
+version = "0.6.99"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50cf8a2623194c559bc3620844e3c35f87e5c765d44ed8b2da5320a96d99258b"
+checksum = "ddbe74fe954978b4ca8f6b8d53308d9fc2b1042ed04bb16ffb83ce92ce484873"
 dependencies = [
  "serde",
 ]
