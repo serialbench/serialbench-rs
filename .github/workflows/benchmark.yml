@@ -68,13 +68,17 @@ jobs:
             extra=""
             [ "${repo}" = "leptris" ] && extra="-DLEPTRIS_ENABLE_UTF8PROC=OFF -DLEPTRIS_ENABLE_ICONV=OFF"
             # shellcheck disable=SC2086
+            # output goes to log files, tailed on failure: a suppressed
+            # build error is undebuggable on a fresh runner
             cmake -S "$ROOT/${repo}" -B "$ROOT/${repo}-build" -DCMAKE_BUILD_TYPE=Release \
               -DBUILD_TESTING=OFF -DCMAKE_C_STANDARD=11 \
               -D${up}_ENABLE_LTO=OFF -D${up}_BUILD_CLI=OFF -D${up}_BUILD_STATIC=OFF \
-              -D${up}_BUILD_SHARED=ON $extra > /dev/null
+              -D${up}_BUILD_SHARED=ON $extra > "$ROOT/${repo}-configure.log" 2>&1 \
+              || { tail -40 "$ROOT/${repo}-configure.log"; exit 1; }
             # --config Release: the MSVC multi-config generator needs it;
             # single-config generators (Makefiles/Ninja) ignore it.
-            cmake --build "$ROOT/${repo}-build" --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" > /dev/null
+            cmake --build "$ROOT/${repo}-build" --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)" > "$ROOT/${repo}-build.log" 2>&1 \
+              || { tail -80 "$ROOT/${repo}-build.log"; exit 1; }
             # .so* covers the soname chain (libteptris.so -> libteptris.so.0):
             # the unversioned name is a symlink and -type f would skip it,
             # leaving build.rs and the runtime linker with nothing to find.
