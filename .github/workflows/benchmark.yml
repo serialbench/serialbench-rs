@@ -29,7 +29,11 @@ jobs:
       - name: Set matrix configurations
         id: set-matrix
         run: |
-          echo 'platforms=["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-26", "macos-26-intel", "windows-2022", "windows-2025"]' >> $GITHUB_OUTPUT
+          # windows legs gated off until leptris/teptris#221 ships (the
+          # idna_tables.h string literal trips MSVC C2026 — the engines
+          # build otherwise). Re-add "windows-2022", "windows-2025" then;
+          # the leg wiring below is complete and proven up to that build.
+          echo 'platforms=["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-26", "macos-26-intel"]' >> $GITHUB_OUTPUT
           echo "run-date=$(date -u +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
   benchmark:
