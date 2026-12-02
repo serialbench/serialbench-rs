@@ -177,6 +177,26 @@ fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
     });
 }
 
+fn bench_html(ctx: &mut Ctx, dir: &str, size_idx: usize) {
+    let size = ctx.sizes[size_idx];
+    let Some(data) = read_fixture(dir, size, "html") else {
+        eprintln!("missing {size}.html");
+        return;
+    };
+    // html4 = the libxml2-parity engine; WHATWG priced separately
+    // (crate 1.10.0 ships both — leptris-rs#91)
+    ctx.bench("leptris", "html", "parsing", size_idx, || {
+        let _doc = leptris::Document::parse_html4(&data).expect("html4 parse");
+    });
+    ctx.bench("leptris-whatwg", "html", "parsing", size_idx, || {
+        let _doc = leptris::Document::parse_html(&data).expect("whatwg parse");
+    });
+    ctx.bench("leptris", "html", "generation", size_idx, || {
+        let doc = leptris::Document::parse_html4(&data).expect("html4 parse");
+        let _out = doc.serialize().expect("html serialize");
+    });
+}
+
 fn bench_yaml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
     let size = ctx.sizes[size_idx];
     let Some(data) = read_fixture(dir, size, "yaml") else {
@@ -308,6 +328,10 @@ fn main() {
             _ => {}
         }
         match want {
+            Some("html") | None => bench_html(&mut ctx_inner.borrow_mut(), fixtures, size_idx),
+            _ => {}
+        }
+        match want {
             Some("cbor") | None => bench_cbor(&mut ctx_inner.borrow_mut(), fixtures, size_idx),
             _ => {}
         }
@@ -327,7 +351,7 @@ fn main() {
     let _ = writeln!(out, "  runtime_version: {rustc}");
     out.push_str("benchmark_config:\n");
     out.push_str("  name: rust-full\n");
-    out.push_str("  formats: [json, xml, yaml, toml, cbor]\n");
+    out.push_str("  formats: [json, xml, yaml, toml, cbor, html]\n");
     out.push_str("  operations: [parsing, generation, xpath]\n");
     out.push_str("benchmark_result:\n");
     out.push_str("  serializers:\n");
@@ -339,6 +363,8 @@ fn main() {
     let _ = writeln!(out, "    - {{name: yeptris-cbor, format: cbor, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: leptris-c14n, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: ciborium, format: cbor, version: '0.2.2', features: {{}}}}");
+    let _ = writeln!(out, "    - {{name: leptris, format: html, version: '{}', features: {{html4: true}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris-whatwg, format: html, version: '{}', features: {{whatwg: true}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: teptris, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
     for (name, fmt, ver) in [
         ("serde-json", "json", "1.0.154"),
