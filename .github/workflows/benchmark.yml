@@ -102,7 +102,7 @@ jobs:
           LEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libleptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libleptris.lib', runner.temp) || format('{0}/tris-libs/libleptris.so', runner.temp) }}
           YEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libyeptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libyeptris.lib', runner.temp) || format('{0}/tris-libs/libyeptris.so', runner.temp) }}
           TEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libteptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libteptris.lib', runner.temp) || format('{0}/tris-libs/libteptris.so', runner.temp) }}
-          RUSTFLAGS: ${{ runner.os == 'Windows' && '' || '-C link-arg=-Wl,-rpath,/tmp/tris-libs' }}
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '' || format('-C link-arg=-Wl,-rpath,{0}/tris-libs', runner.temp) }}
         run: |
           cargo build --release
           # windows: the PE loader searches the exe directory first —
