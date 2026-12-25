@@ -87,11 +87,13 @@ jobs:
             # the unversioned name is a symlink and -type f would skip it,
             # leaving build.rs and the runtime linker with nothing to find.
             # cp dereferences the symlinks into real files. Windows produces
-            # {repo}.dll + {repo}.lib; the crate build.rs links the
-            # lib-prefixed import name on windows (libleptris.lib), so the
-            # import lib is staged under that name. The DLL keeps its own
-            # name — the import lib embeds it for the loader.
-            find "$ROOT/${repo}-build" \( -name "lib${repo}*.so*" -o -name "lib${repo}*dylib" -o -name "${repo}.dll" -o -name "${repo}.lib" \) | while read -r lib; do
+            # {repo}.dll + {repo}.lib — except leptris, whose CMake gives the
+            # DLL the lib prefix on WIN32 (libleptris.dll + libleptris.lib).
+            # The crate build.rs links the lib-prefixed import name on
+            # windows (libleptris.lib), so every import lib is staged under
+            # that name. The DLL keeps its own name — the import lib embeds
+            # it for the loader.
+            find "$ROOT/${repo}-build" \( -name "lib${repo}*.so*" -o -name "lib${repo}*dylib" -o -name "lib${repo}*.dll" -o -name "lib${repo}*.lib" -o -name "${repo}.dll" -o -name "${repo}.lib" \) | while read -r lib; do
               case "$lib" in
                 *.lib) cp -L "$lib" "$ROOT/tris-libs/lib${repo}.lib" 2>/dev/null || true ;;
                 *) cp -L "$lib" "$ROOT/tris-libs/" 2>/dev/null || true ;;
