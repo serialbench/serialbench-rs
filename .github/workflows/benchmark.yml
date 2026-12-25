@@ -89,13 +89,15 @@ jobs:
             # cp dereferences the symlinks into real files. Windows produces
             # {repo}.dll + {repo}.lib — except leptris, whose CMake gives the
             # DLL the lib prefix on WIN32 (libleptris.dll + libleptris.lib).
-            # The crate build.rs links the lib-prefixed import name on
-            # windows (libleptris.lib), so every import lib is staged under
-            # that name. The DLL keeps its own name — the import lib embeds
-            # it for the loader.
+            # Each import lib is staged under the name its crate's build.rs
+            # links on windows (`cargo:rustc-link-lib`): libleptris,
+            # libyeptris, plain teptris. The DLL keeps its own name — the
+            # import lib embeds it for the loader.
             find "$ROOT/${repo}-build" \( -name "lib${repo}*.so*" -o -name "lib${repo}*dylib" -o -name "lib${repo}*.dll" -o -name "lib${repo}*.lib" -o -name "${repo}.dll" -o -name "${repo}.lib" \) | while read -r lib; do
               case "$lib" in
-                *.lib) cp -L "$lib" "$ROOT/tris-libs/lib${repo}.lib" 2>/dev/null || true ;;
+                *.lib)
+                  if [ "${repo}" = "teptris" ]; then import="${repo}.lib"; else import="lib${repo}.lib"; fi
+                  cp -L "$lib" "$ROOT/tris-libs/$import" 2>/dev/null || true ;;
                 *) cp -L "$lib" "$ROOT/tris-libs/" 2>/dev/null || true ;;
               esac
             done
@@ -107,7 +109,9 @@ jobs:
         env:
           LEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libleptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libleptris.lib', runner.temp) || format('{0}/tris-libs/libleptris.so', runner.temp) }}
           YEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libyeptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libyeptris.lib', runner.temp) || format('{0}/tris-libs/libyeptris.so', runner.temp) }}
-          TEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libteptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/libteptris.lib', runner.temp) || format('{0}/tris-libs/libteptris.so', runner.temp) }}
+          # windows import-lib names follow each crate's build.rs link name:
+          # libleptris / libyeptris / teptris
+          TEPTRIS_LIB_PATH: ${{ runner.os == 'macOS' && format('{0}/tris-libs/libteptris.dylib', runner.temp) || runner.os == 'Windows' && format('{0}/tris-libs/teptris.lib', runner.temp) || format('{0}/tris-libs/libteptris.so', runner.temp) }}
           RUSTFLAGS: ${{ runner.os == 'Windows' && '' || format('-C link-arg=-Wl,-rpath,{0}/tris-libs', runner.temp) }}
         run: |
           cargo build --release
