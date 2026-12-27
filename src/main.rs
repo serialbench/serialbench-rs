@@ -10,7 +10,7 @@ use std::time::Instant;
 
 mod leptris_bench {
     // Adapter version, kept in lockstep with the Cargo.toml dependency.
-    pub const VERSION: &str = "1.9.0";
+    pub const VERSION: &str = "1.10.16";
     pub const XPATH_QUERIES: [&str; 3] = [
         "//user | //record",
         "//user[@id='101']",
@@ -158,6 +158,15 @@ fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let doc = leptris::Document::parse(&data).expect("xml parse");
         let _out = leptris::c14n_canonicalize(&doc, leptris::C14NVersion::V10).expect("c14n");
     });
+    // streaming (leptris::sax — event-driven parse, no DOM): the
+    // ruby/py streaming face
+    ctx.bench("leptris", "xml", "streaming", size_idx, || {
+        let ends = std::cell::Cell::new(0usize);
+        let mut handler = leptris::sax::Handler::default();
+        handler.end_element = Some(Box::new(|_name: &str| ends.set(ends.get() + 1)));
+        leptris::sax::parse(&data, &mut handler).expect("sax parse");
+        std::hint::black_box(ends.get());
+    });
     ctx.bench("quick-xml", "xml", "parsing", size_idx, || {
         use quick_xml::events::Event;
         let mut reader = quick_xml::Reader::from_str(std::str::from_utf8(&data).expect("utf8"));
@@ -195,6 +204,19 @@ fn bench_html(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let doc = leptris::Document::parse_html4(&data).expect("html4 parse");
         let _out = doc.serialize().expect("html serialize");
     });
+    // html xpath over the html4 document — the ruby/py query set (the
+    // face registers only when the document takes xpath)
+    let html_xpath_ok = leptris::Document::parse_html4(&data)
+        .map(|doc| doc.xpath(leptris_bench::XPATH_QUERIES[0]).is_ok())
+        .unwrap_or(false);
+    if html_xpath_ok {
+        ctx.bench("leptris", "html", "xpath", size_idx, || {
+            let doc = leptris::Document::parse_html4(&data).expect("html4 parse");
+            for q in leptris_bench::XPATH_QUERIES {
+                let _hits = doc.xpath(q).expect("html xpath");
+            }
+        });
+    }
 }
 
 fn bench_yaml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
@@ -210,6 +232,27 @@ fn bench_yaml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let doc = yeptris::Document::parse(&data).expect("yaml parse");
         let _out = doc.serialize_string().expect("yaml serialize");
     });
+    // pull-event stream (yeptris::event — the StAX-style cursor): every
+    // event pulled, no DOM — the ruby/py streaming face
+    ctx.bench("yeptris", "yaml", "streaming", size_idx, || {
+        let mut puller = yeptris::event::Puller::new(&data).expect("yaml puller");
+        let mut events = 0usize;
+        for ev in puller.events() {
+            if ev.is_ok() {
+                events += 1;
+            }
+        }
+        std::hint::black_box(events);
+    });
+    // compiled plan walk (yeptris::plan): compile once per shape,
+    // parse+walk per iteration — the ruby/py/C faces
+    if let Ok(plan) = yeptris::plan::Plan::compile(yaml_plan_spec(size)) {
+        ctx.bench("yeptris-plan", "yaml", "plan", size_idx, || {
+            let doc = yeptris::Document::parse(&data).expect("yaml parse");
+            let rows = doc.plan_walk(&plan).map(|cols| cols.rows()).unwrap_or(0);
+            std::hint::black_box(rows);
+        });
+    }
     ctx.bench("yaml-rust2", "yaml", "parsing", size_idx, || {
         let _docs = yaml_rust2::YamlLoader::load_from_str(std::str::from_utf8(&data).expect("utf8")).expect("yaml parse");
     });
@@ -220,6 +263,28 @@ fn bench_yaml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
             .dump(&docs[0])
             .expect("yaml emit");
     });
+}
+
+// per-shape yaml plan specs — the canonical yaml fixtures use
+// symbol-style keys (":config", ":host"), same grammar as the json face
+fn yaml_plan_spec(size: &str) -> &'static str {
+    match size {
+        "small" => {
+            "{\"kind\":\"map\",\"path\":[\":config\",\":database\"],\"children\":[\
+             {\"name\":\":host\",\"kind\":\"str\"},{\"name\":\":port\",\"kind\":\"int\"},\
+             {\"name\":\":name\",\"kind\":\"str\"},{\"name\":\":user\",\"kind\":\"str\"},\
+             {\"name\":\":password\",\"kind\":\"str\"}]}"
+        }
+        "medium" => {
+            "{\"kind\":\"seq\",\"path\":[\":users\"],\"children\":[\
+             {\"name\":\":id\",\"kind\":\"int\"},{\"name\":\":name\",\"kind\":\"str\"},\
+             {\"name\":\":email\",\"kind\":\"str\"},{\"name\":\":created_at\",\"kind\":\"str\"}]}"
+        }
+        _ => {
+            "{\"kind\":\"map\",\"path\":[\":dataset\",\":records\"],\"children\":[\
+             {\"name\":\":id\",\"kind\":\"int\"},{\"name\":\":timestamp\",\"kind\":\"str\"}]}"
+        }
+    }
 }
 
 fn bench_toml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
@@ -235,6 +300,30 @@ fn bench_toml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let v = teptris::loads(&data).expect("toml parse");
         let _out = teptris::dump(&v).expect("toml dump");
     });
+    // schema validation (teptris::schema): one compiled schema per
+    // canonical shape, raw bytes validated per iteration
+    let stem = match size {
+        "small" => "config",
+        "medium" => "users",
+        _ => "dataset",
+    };
+    if let Ok(schema_text) = std::fs::read(format!("{dir}/{stem}.schema.json")) {
+        if let Ok(schema) =
+            teptris::schema::Schema::compile(std::str::from_utf8(&schema_text).expect("utf8 schema"))
+        {
+            ctx.bench("teptris-schema", "toml", "validation", size_idx, || {
+                let _ = schema.validate(&data).expect("toml validate");
+            });
+        }
+    }
+    // descriptor plan walk (teptris::plan): compile once per shape,
+    // parse+walk per iteration
+    if let Ok(plan) = teptris::plan::Descriptor::build(&toml_plan_rows(size)) {
+        ctx.bench("teptris-plan", "toml", "plan", size_idx, || {
+            let doc = teptris::Document::parse(&data).expect("toml parse");
+            let _ = plan.walk(&doc).expect("toml plan walk");
+        });
+    }
     ctx.bench("toml", "toml", "parsing", size_idx, || {
         let _v: toml::Value = toml::from_str(std::str::from_utf8(&data).expect("utf8")).expect("toml parse");
     });
@@ -242,6 +331,33 @@ fn bench_toml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let v: toml::Value = toml::from_str(std::str::from_utf8(&data).expect("utf8")).expect("toml parse");
         let _s = toml::to_string(&v).expect("toml emit");
     });
+}
+
+fn toml_plan_rows(size: &str) -> Vec<teptris::plan::PlanRow> {
+    use teptris::plan::PlanRow;
+    fn scalars(names: &[&str]) -> Vec<PlanRow> {
+        names.iter().map(|n| PlanRow::scalar(*n)).collect()
+    }
+    match size {
+        "small" => vec![PlanRow::nested(
+            "config",
+            vec![
+                PlanRow::nested("database", scalars(&["host", "port", "name", "user", "password"])),
+                PlanRow::nested("cache", scalars(&["enabled", "ttl"])),
+            ],
+        )],
+        "medium" => vec![PlanRow::nested(
+            "users",
+            scalars(&["id", "name", "email", "created_at"]),
+        )],
+        _ => vec![PlanRow::nested(
+            "dataset",
+            vec![
+                PlanRow::nested("header", scalars(&["created", "count", "format"])),
+                PlanRow::nested("records", scalars(&["id", "timestamp"])),
+            ],
+        )],
+    }
 }
 
 fn bench_cbor(ctx: &mut Ctx, dir: &str, size_idx: usize) {
@@ -352,7 +468,7 @@ fn main() {
     out.push_str("benchmark_config:\n");
     out.push_str("  name: rust-full\n");
     out.push_str("  formats: [json, xml, yaml, toml, cbor, html]\n");
-    out.push_str("  operations: [parsing, generation, xpath]\n");
+    out.push_str("  operations: [parsing, generation, xpath, validation, streaming, plan, c14n]\n");
     out.push_str("benchmark_result:\n");
     out.push_str("  serializers:\n");
     let _ = writeln!(out, "    - {{name: leptris, format: xml, version: '{}', features: {{xpath: true}}}}", leptris_bench::VERSION);
@@ -360,12 +476,15 @@ fn main() {
     let _ = writeln!(out, "    - {{name: yeptris-json, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-tape, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-plan, format: json, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: yeptris-plan, format: yaml, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-cbor, format: cbor, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: leptris-c14n, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: ciborium, format: cbor, version: '0.2.2', features: {{}}}}");
     let _ = writeln!(out, "    - {{name: leptris, format: html, version: '{}', features: {{html4: true}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: leptris-whatwg, format: html, version: '{}', features: {{whatwg: true}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: teptris, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
+    let _ = writeln!(out, "    - {{name: teptris-plan, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
+    let _ = writeln!(out, "    - {{name: teptris-schema, format: toml, version: '{}', features: {{}}}}", teptris::engine_version());
     for (name, fmt, ver) in [
         ("serde-json", "json", "1.0.154"),
         ("simd-json", "json", "0.18.1"),
@@ -376,7 +495,7 @@ fn main() {
     ] {
         let _ = writeln!(out, "    - {{name: {name}, format: {fmt}, version: '{ver}', features: {{}}}}");
     }
-    for op in ["parsing", "generation", "xpath", "plan", "c14n"] {
+    for op in ["parsing", "generation", "xpath", "validation", "streaming", "plan", "c14n"] {
         out.push_str(&format!("  {op}:\n"));
         for row in &ctx.rows {
             if row.op == op {
