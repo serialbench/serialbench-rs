@@ -10,11 +10,15 @@ use std::time::Instant;
 
 mod leptris_bench {
     // Adapter version, kept in lockstep with the Cargo.toml dependency.
-    pub const VERSION: &str = "1.10.20";
+    pub const VERSION: &str = "1.10.21";
     pub const XPATH_QUERIES: [&str; 3] = [
         "//user | //record",
         "//user[@id='101']",
         "//preferences/theme",
+    ];
+    pub const XQUERY_EXPRESSIONS: [&str; 2] = [
+        "count(//user | //record)",
+        "//record[@id='101']/data/field1",
     ];
 }
 
@@ -167,6 +171,64 @@ fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         leptris::sax::parse(&data, &mut handler).expect("sax parse");
         std::hint::black_box(ends.get());
     });
+    // validation: XSD + Schematron (leptris-rs 1.10.21 faces — #154);
+    // schemas are per-size (config/users/dataset), compiled once
+    // outside the loop, parse+validate per iteration — the C face
+    let stem = schema_stem(size);
+    if let Ok(xsd_bytes) = std::fs::read(format!("{dir}/{stem}.xsd")) {
+        if let Ok(schema) = leptris::xsd::Schema::compile(&xsd_bytes) {
+            ctx.bench("leptris-xsd", "xml", "validation", size_idx, || {
+                let doc = leptris::Document::parse(&data).expect("xml parse");
+                assert!(schema.is_valid(&doc).expect("xsd validate"), "xsd: {stem} invalid");
+            });
+        }
+    }
+    if let Ok(sch_bytes) = std::fs::read(format!("{dir}/{stem}.sch")) {
+        if let Ok(schema) = leptris::schematron::Schema::compile(&sch_bytes, None) {
+            ctx.bench("leptris-schematron", "xml", "validation", size_idx, || {
+                let doc = leptris::Document::parse(&data).expect("xml parse");
+                let _svrl = schema.validate(&doc).expect("schematron validate");
+            });
+        }
+    }
+    // tree diff: both sides parse inside, the ruby/py/C contract
+    ctx.bench("leptris-diff", "xml", "diff", size_idx, || {
+        let a = leptris::Document::parse(&data).expect("xml parse");
+        let b = leptris::Document::parse(&data).expect("xml parse");
+        let _diff = leptris::diff::open(&a, &b, leptris::diff::Options::default()).expect("diff");
+    });
+    // descriptor plan walk (leptris::plan — 1.10.21 faces): compile
+    // once per shape, parse+walk per iteration — the C dialect
+    if let Ok(plan) = leptris::plan::Descriptor::build(xml_plan_spec(size)) {
+        ctx.bench("leptris-plan", "xml", "plan", size_idx, || {
+            let doc = leptris::Document::parse(&data).expect("xml parse");
+            let _walk = plan.walk(&doc).expect("plan walk");
+        });
+    }
+    // XQuery: parse once, the canonical two expressions (C/py
+    // parity); compile + evaluate + free per query per iteration
+    ctx.bench("leptris", "xml", "xquery", size_idx, || {
+        let doc = leptris::Document::parse(&data).expect("xml parse");
+        for q in leptris_bench::XQUERY_EXPRESSIONS {
+            let _r = leptris::xquery::eval(&doc, q).expect("xquery");
+        }
+    });
+    // XSLT 1.0 / 3.0: parse + compile + apply per iteration, the
+    // ruby/C/py contract; @version on the stylesheet selects the lane
+    if let Ok(xsl) = std::fs::read(format!("{dir}/transform.xsl")) {
+        ctx.bench("leptris", "xml", "xslt", size_idx, || {
+            let doc = leptris::Document::parse(&data).expect("xml parse");
+            let style = leptris::xslt::Stylesheet::compile(&xsl).expect("xslt compile");
+            let _out = style.apply(&doc).expect("xslt apply");
+        });
+    }
+    if let Ok(xsl30) = std::fs::read(format!("{dir}/transform30.xsl")) {
+        ctx.bench("leptris", "xml", "xslt30", size_idx, || {
+            let doc = leptris::Document::parse(&data).expect("xml parse");
+            let style = leptris::xslt30::Stylesheet::compile(&xsl30).expect("xslt30 compile");
+            let _out = style.apply(&doc).expect("xslt30 apply");
+        });
+    }
     ctx.bench("quick-xml", "xml", "parsing", size_idx, || {
         use quick_xml::events::Event;
         let mut reader = quick_xml::Reader::from_str(std::str::from_utf8(&data).expect("utf8"));
@@ -184,6 +246,71 @@ fn bench_xml(ctx: &mut Ctx, dir: &str, size_idx: usize) {
         let doc = roxmltree::Document::parse(std::str::from_utf8(&data).expect("utf8")).expect("roxmltree parse");
         assert!(doc.descendants().next().is_some());
     });
+}
+
+fn schema_stem(size: &str) -> &'static str {
+    match size {
+        "small" => "config",
+        "medium" => "users",
+        _ => "dataset",
+    }
+}
+
+// per-shape xml plan specs — the canonical descriptor tree the C
+// fixture plans compile (nested rows recurse; user/record carry @id)
+fn xml_plan_spec(size: &str) -> leptris::plan::NodeSpec {
+    use leptris::plan::NodeSpec;
+    fn scalars(spec: NodeSpec, names: &[&str]) -> NodeSpec {
+        names.iter().fold(spec, |s, n| s.scalar(n, 0))
+    }
+    match size {
+        "small" => NodeSpec::new("config")
+            .nested(
+                "database",
+                scalars(NodeSpec::new("database"), &["host", "port", "name", "user", "password"]),
+            )
+            .nested("cache", scalars(NodeSpec::new("cache"), &["enabled", "ttl"])),
+        "medium" => NodeSpec::new("users").nested(
+            "user",
+            NodeSpec::new("user")
+                .attr("id", 0)
+                .scalar("name", 0)
+                .scalar("email", 0)
+                .scalar("created_at", 0)
+                .nested(
+                    "profile",
+                    NodeSpec::new("profile")
+                        .scalar("age", 0)
+                        .scalar("city", 0)
+                        .nested(
+                            "preferences",
+                            scalars(NodeSpec::new("preferences"), &["theme", "notifications"]),
+                        ),
+                ),
+        ),
+        _ => NodeSpec::new("dataset")
+            .nested("header", scalars(NodeSpec::new("header"), &["created", "count", "format"]))
+            .nested(
+                "records",
+                NodeSpec::new("records").nested(
+                    "record",
+                    NodeSpec::new("record")
+                        .attr("id", 0)
+                        .scalar("timestamp", 0)
+                        .nested(
+                            "data",
+                            scalars(NodeSpec::new("data"), &["field1", "field2", "field3"]),
+                        )
+                        .nested(
+                            "metadata",
+                            scalars(
+                                NodeSpec::new("metadata"),
+                                &["source", "version", "checksum"],
+                            ),
+                        ),
+                ),
+            ),
+    }
 }
 
 fn bench_html(ctx: &mut Ctx, dir: &str, size_idx: usize) {
@@ -468,10 +595,14 @@ fn main() {
     out.push_str("benchmark_config:\n");
     out.push_str("  name: rust-full\n");
     out.push_str("  formats: [json, xml, yaml, toml, cbor, html]\n");
-    out.push_str("  operations: [parsing, generation, xpath, validation, streaming, plan, c14n]\n");
+    out.push_str("  operations: [parsing, generation, xpath, xquery, validation, streaming, c14n, diff, plan, xslt, xslt30]\n");
     out.push_str("benchmark_result:\n");
     out.push_str("  serializers:\n");
-    let _ = writeln!(out, "    - {{name: leptris, format: xml, version: '{}', features: {{xpath: true}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris, format: xml, version: '{}', features: {{xpath: true, xquery: true, xslt: true, xslt30: true, streaming: true}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris-xsd, format: xml, version: '{}', features: {{validation: true}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris-schematron, format: xml, version: '{}', features: {{validation: true}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris-diff, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
+    let _ = writeln!(out, "    - {{name: leptris-plan, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: yeptris, format: yaml, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-json, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-tape, format: json, version: '{}', features: {{}}}}", yeptris::version());
@@ -495,7 +626,7 @@ fn main() {
     ] {
         let _ = writeln!(out, "    - {{name: {name}, format: {fmt}, version: '{ver}', features: {{}}}}");
     }
-    for op in ["parsing", "generation", "xpath", "validation", "streaming", "plan", "c14n"] {
+    for op in ["parsing", "generation", "xpath", "xquery", "validation", "streaming", "c14n", "diff", "plan", "xslt", "xslt30"] {
         out.push_str(&format!("  {op}:\n"));
         for row in &ctx.rows {
             if row.op == op {
