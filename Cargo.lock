@@ -225,9 +225,9 @@ dependencies = [
 
 [[package]]
 name = "leptris"
-version = "1.10.19"
+version = "1.10.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcdfc83cd49196e1b19e8de7c6dfc0da0e51a278136319b6dd18c9acc8f4f959"
+checksum = "b940c202785898a0cad93dbe67cd5731690af431a7ee2014dee1bf916d9597a3"
 dependencies = [
  "cc",
  "js-sys",
@@ -459,9 +459,9 @@ dependencies = [
 
 [[package]]
 name = "teptris"
-version = "0.4.6"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fafbc70bebfec4af4440d92824ef0cc491bbe6d17c0da6c142cfc9408908f188"
+checksum = "1abc5af9c0aa1e1eec5b87cac95b501da486dc91fa9994e307e8d3e3eaf9720f"
 
 [[package]]
 name = "toml"
