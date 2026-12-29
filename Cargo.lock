@@ -225,14 +225,21 @@ dependencies = [
 
 [[package]]
 name = "leptris"
-version = "1.10.24"
+version = "1.10.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "027fbdbc984470530900f54bcb7af1c03a5daba3289a60ff97cd8d3b54bd005c"
+checksum = "2765dc1accb52c167a61aeb471b9e80aa59322a9f2d904eeb4ebc0b7a9777d50"
 dependencies = [
  "cc",
  "js-sys",
+ "leptris-descriptor",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "leptris-descriptor"
+version = "1.9.381"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "884b873390fd3b5b0751a749c38a2f53f5a6b9a569a33e1ef691347f2b6150e8"
 
 [[package]]
 name = "memchr"
@@ -583,9 +590,9 @@ dependencies = [
 
 [[package]]
 name = "yeptris"
-version = "0.6.120"
+version = "0.6.121"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57135dbdbe17241847b757ff451cde529d5766b3ab660dd67828650555824348"
+checksum = "6fc04e9036dae6dcb7bd828841aaac4193d7b6e40aa18394522ed2bc481931f9"
 dependencies = [
  "serde",
 ]
