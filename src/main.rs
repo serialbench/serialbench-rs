@@ -10,7 +10,7 @@ use std::time::Instant;
 
 mod leptris_bench {
     // Adapter version, kept in lockstep with the Cargo.toml dependency.
-    pub const VERSION: &str = "1.10.24";
+    pub const VERSION: &str = "1.10.25";
     pub const XPATH_QUERIES: [&str; 3] = [
         "//user | //record",
         "//user[@id='101']",
@@ -113,6 +113,18 @@ fn bench_json(ctx: &mut Ctx, dir: &str, size_idx: usize) {
                 let _rows = r.rows();
             }
         });
+    }
+    // JSON Schema validation (yeptris::schema — crate 0.6.121,
+    // yeptris-rs#231): one compiled schema per canonical shape, raw bytes
+    // validated per iteration — the C/py face
+    let stem = schema_stem(size);
+    if let Ok(schema_text) = std::fs::read_to_string(format!("{dir}/{stem}.schema.json")) {
+        if let Ok(schema) = yeptris::schema::Schema::compile(&schema_text) {
+            ctx.bench("yeptris-schema", "json", "validation", size_idx, || {
+                let v = schema.validate(&data).expect("yeptris json validate");
+                assert!(v.is_empty(), "yeptris-schema: {stem}.json invalid");
+            });
+        }
     }
 }
 
@@ -605,6 +617,7 @@ fn main() {
     let _ = writeln!(out, "    - {{name: leptris-plan, format: xml, version: '{}', features: {{}}}}", leptris_bench::VERSION);
     let _ = writeln!(out, "    - {{name: yeptris, format: yaml, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-json, format: json, version: '{}', features: {{}}}}", yeptris::version());
+    let _ = writeln!(out, "    - {{name: yeptris-schema, format: json, version: '{}', features: {{validation: true}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-tape, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-plan, format: json, version: '{}', features: {{}}}}", yeptris::version());
     let _ = writeln!(out, "    - {{name: yeptris-plan, format: yaml, version: '{}', features: {{}}}}", yeptris::version());
