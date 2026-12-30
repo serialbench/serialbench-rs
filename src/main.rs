@@ -10,7 +10,7 @@ use std::time::Instant;
 
 mod leptris_bench {
     // Adapter version, kept in lockstep with the Cargo.toml dependency.
-    pub const VERSION: &str = "1.10.30";
+    pub const VERSION: &str = "1.10.31";
     pub const XPATH_QUERIES: [&str; 3] = [
         "//user | //record",
         "//user[@id='101']",
