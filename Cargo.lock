@@ -225,9 +225,9 @@ dependencies = [
 
 [[package]]
 name = "leptris"
-version = "1.10.39"
+version = "1.10.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8aa1d2a37ce2290958ceb19a491a46c988539a7a20f19991ae9bf9712ddeda13"
+checksum = "9e3be14ab07ddaac8a6ca8d4d2aca3667b852a5a5215b814018663c15e5c9674"
 dependencies = [
  "cc",
  "js-sys",
@@ -590,9 +590,9 @@ dependencies = [
 
 [[package]]
 name = "yeptris"
-version = "0.6.128"
+version = "0.6.130"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "540c7543bda83edc85247fd13b0f7606910e23a04fb893b5df2a5132ee771f86"
+checksum = "036df5e7e83ca732419a16b153ef2e9eb97a7a29e8d59d099cb19ccc3e647eb4"
 dependencies = [
  "serde",
 ]
