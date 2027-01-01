@@ -8,7 +8,7 @@ license = "BSD-2-Clause"
 [dependencies]
 leptris = "1.10.42"
 ciborium = "0.2"
-yeptris = "0.6.131"
+yeptris = "0.6.132"
 teptris = "0.4.13"
 
 # native-ecosystem competitors
