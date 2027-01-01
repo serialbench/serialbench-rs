@@ -6,9 +6,9 @@ description = "Rust harness of the cross-language serialbench family — canonic
 license = "BSD-2-Clause"
 
 [dependencies]
-leptris = "1.10.39"
+leptris = "1.10.40"
 ciborium = "0.2"
-yeptris = "0.6.128"
+yeptris = "0.6.130"
 teptris = "0.4.11"
 
 # native-ecosystem competitors
