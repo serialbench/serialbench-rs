@@ -9,7 +9,7 @@ license = "BSD-2-Clause"
 leptris = "1.10.48"
 ciborium = "0.2"
 yeptris = "0.6.132"
-teptris = "0.4.13"
+teptris = "0.4.14"
 
 # native-ecosystem competitors
 serde_json = "1"

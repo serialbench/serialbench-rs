@@ -466,9 +466,9 @@ dependencies = [
 
 [[package]]
 name = "teptris"
-version = "0.4.13"
+version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e678521549601c28edce4a2eeec97199d64aea15bb41cf0b9bb9561048e72a2"
+checksum = "102934de771ce803d4f1b9f420e0659f638575c0d74d733ab8256808afc43ba0"
 
 [[package]]
 name = "toml"
